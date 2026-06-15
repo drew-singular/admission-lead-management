@@ -1,0 +1,52 @@
+version: "3.9"
+
+services:
+  # --- PostgreSQL Database ---
+  db:
+    image: postgres:16-alpine
+    container_name: lead-db
+    environment:
+      POSTGRES_USER: leaduser
+      POSTGRES_PASSWORD: leadpass
+      POSTGRES_DB: leaddb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leaduser -d leaddb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # --- FastAPI Backend ---
+  backend:
+    build: ./backend
+    container_name: lead-backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leaduser:leadpass@db:5432/leaddb
+      DATABASE_URL_SYNC: postgresql+psycopg2://leaduser:leadpass@db:5432/leaddb
+      SECRET_KEY: dev-secret-key-change-in-production
+      RECYCLE_HOURS: "24"
+      RECYCLE_INTERVAL_MINUTES: "1"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    # Auto-create tables + seed data is handled in app lifespan startup
+
+  # --- React Frontend (nginx) ---
+  frontend:
+    build: ./frontend
+    container_name: lead-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pgdata:
